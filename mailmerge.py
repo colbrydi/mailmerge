@@ -1,13 +1,19 @@
-
 # Import smtplib for the actual sending function
 import smtplib
 
 # Import the email modules we'll need
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
+from email.mime.application import MIMEApplication
 import markdown
 from IPython.core.display import HTML,display
 import pandas as pd
+import math
+import time
+from datetime import datetime
+from pathlib import Path,PurePath
+import re
+
 
 def init_message(Subject='', Cc='', Bcc='', To='', From=''):
     template=dict()
@@ -16,19 +22,96 @@ def init_message(Subject='', Cc='', Bcc='', To='', From=''):
     template['Bcc']=''
     template['To']=''
     template['From']=''    
+    template['Attachments']=''
     return template
 
 def tabs2df(data):
     stringList = data.split('\n')
-    headers = ['First', 'Last', 'Email', 'Student', 'Student Email']
-    tags = []
-    df = pd.DataFrame([data.split('\t') for data in stringList], columns=headers)
-    df = df.drop(0)
+    columns = stringList[0].split('\t')
+    stringList  = stringList[1:]
+    df = pd.DataFrame([data.split('\t') for data in stringList], columns=columns)
     return df
 
 
 def preview(template, df, test=True):
     sendmessages(template, df, test=test)
+
+
+def loopsend(template, df, maxsend=750, start=0, duration=(60*60)+10, server='smtp.egr.msu.edu', test = True):
+    '''Send a message on a loop to get around maxsend limits.
+    This will send ```maxsend``` numbers of emais each ```duration``` seconds'''
+    while(start <= len(df)):
+        end = start+maxsend
+        if (end > len(df)):
+            end = len(df)
+        print(f"From {start} to {end} of {len(df)}")
+        block = df.iloc[start:end, :]
+        sendmessages(template, block, server=server, test = test)
+        print(f"Just Finished {start}-{end} of {len(df)}, Sleeping for {duration} seconds starting {datetime.now()}")
+        if not end > len(df):
+            time.sleep(duration)
+        start = end
+
+
+def sendmail(new_message, server='smtp.egr.msu.edu', test = True):
+    
+    s = smtplib.SMTP(server)
+    
+    new_message['MD_message'] = markdown.markdown(new_message['Message'])
+
+    msg = MIMEMultipart('alternative')
+    part1 = MIMEText(new_message['Message'], 'plain')
+    part2 = MIMEText(new_message['MD_message'], 'html')
+    msg['Subject'] = new_message['Subject']
+    msg['From'] = new_message['From']
+    msg['To'] = new_message['To']
+    msg.attach(part1)
+    msg.attach(part2)
+
+    rcpt = new_message['To'].split(",")
+    if new_message['Cc']:
+        rcpt = new_message['Cc'].split(",") + rcpt
+        msg['Cc'] = new_message['Cc']
+    if new_message['Bcc']:
+        rcpt = new_message['Bcc'].split(",") + rcpt
+        msg['Bcc'] = new_message['Bcc']
+
+    if new_message['Attachments'] == '':
+        files = []        
+    else:
+        files = new_message['Attachments'].split(',')
+    
+    for file in files:
+        path = Path(file)
+        if (path.is_file()):
+            with open(path, "rb") as f:
+                attach = MIMEApplication(f.read(),_subtype="pdf")
+                attach.add_header('Content-Disposition','attachment',filename=str(PurePath(file).name))
+            msg.attach(attach)
+        else:
+            raise Exception(f'ERROR: File {file} not found!')
+        
+    #print(rcpt)
+    if test:
+        print('To:',new_message['To'])
+        print('From:',new_message['From'])
+        if new_message['Cc']:
+            print('CC:',new_message['Cc'])
+        if new_message['Bcc']:
+            print('BCC:', new_message['Bcc'])
+        print('Subject:', new_message['Subject'])
+        print('Attachments:', new_message['Attachments'])
+        display(HTML(new_message['MD_message']))
+    else:
+        try:
+            # Send the message via engineering SMTP server.
+            print('Connecting to SMTP and sending message to', new_message['To'])
+
+            s.sendmail(new_message['From'], rcpt, msg.as_string())
+
+        except SMTPException:
+            print("Error: unable to send email to", new_message['To'])
+    s.quit()
 
 
 def sendmessages(template, df, server='smtp.egr.msu.edu', test = True):
@@ -39,52 +122,15 @@ def sendmessages(template, df, server='smtp.egr.msu.edu', test = True):
     
     emailcount=0
     for index,dfrow in df.iterrows():
+        emailcount=emailcount+1
         new_message = template.copy()
         print("========================================================================")
-        for j,tag in enumerate(tags):
-            for component in new_message:
+
+        for component in new_message:
+            for j,tag in enumerate(tags):
                 new_message[component] = new_message[component].replace(f'<<{tag}>>', dfrow[tag])
-
-        new_message['MD_message'] = markdown.markdown(new_message['Message'])
-
-        emailcount=emailcount+1
-        msg = MIMEMultipart('alternative')
-        part1 = MIMEText(new_message['Message'], 'plain')
-        part2 = MIMEText(new_message['MD_message'], 'html')
-        msg['Subject'] = new_message['Subject']
-        msg['From'] = new_message['From']
-        msg['To'] = new_message['To']
-        msg.attach(part1)
-        msg.attach(part2)
-
-        rcpt = new_message['To'].split(",")
-        if new_message['Cc']:
-            rcpt = new_message['Cc'].split(",") + rcpt
-            msg['Cc'] = new_message['Cc']
-        if new_message['Bcc']:
-            rcpt = new_message['Bcc'].split(",") + rcpt
-            msg['Bcc'] = new_message['Bcc']
-
-        #TODO Add code to verify all << have been found
-        #print(rcpt)
-        if test:
-            print('To:',new_message['To'])
-            print('From:',new_message['From'])
-            if new_message['Cc']:
-                print('CC:',new_message['Cc'])
-            if new_message['Bcc']:
-                print('BCC:', new_message['Bcc'])
-            print('Subject:', new_message['Subject'])
-            display(HTML(new_message['MD_message']))
-        else:
-            try:
-                # Send the message via engineering SMTP server.
-                print('Connecting to SMTP and sending message to', new_message['To'])
-
-                s.sendmail(new_message['From'], rcpt, msg.as_string())
-
-            except SMTPException:
-                print("Error: unable to send email to", new_message['To'])
-    s.quit()
-
+            if "<<" in new_message[component]:
+                tags = re.findall('<<.*>>', new_message[component])
+                raise Exception(f"ERROR: tags {tags} still found in {component}")
+        sendmail(new_message, server=server, test=test)
 
