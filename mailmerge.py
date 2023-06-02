@@ -49,13 +49,12 @@ def loopsend(template, df, maxsend=750, start=0, duration=(60*60)+10, server='sm
         sendmessages(template, block, server=server, test = test)
         print(f"Just Finished {start}-{end} of {len(df)}, Sleeping for {duration} seconds starting {datetime.now()}")
         if not end > len(df):
+            print(f"Sleeping {duration} seconds")
             time.sleep(duration)
         start = end
 
 
 def sendmail(new_message, server='smtp.egr.msu.edu', test = True):
-    
-    s = smtplib.SMTP(server)
     
     new_message['MD_message'] = markdown.markdown(new_message['Message'])
 
@@ -106,20 +105,23 @@ def sendmail(new_message, server='smtp.egr.msu.edu', test = True):
         try:
             # Send the message via engineering SMTP server.
             print('Connecting to SMTP and sending message to', new_message['To'])
+            keep_server_open = True
+            if not type(s) == smtplib.SMTP:
+                s = smtplib.SMTP(server)
+                keep_server_open = False
 
             s.sendmail(new_message['From'], rcpt, msg.as_string())
+            if not keep_server_open:
+                s.quit()
 
         except SMTPException:
             print("Error: unable to send email to", new_message['To'])
-    s.quit()
 
 
 def sendmessages(template, df, server='smtp.egr.msu.edu', test = True):
     
-    tags = list(df.columns) # Using columns as tags
-    
     s = smtplib.SMTP(server)
-    
+    tags = list(df.columns) # Using columns as tags
     emailcount=0
     for index,dfrow in df.iterrows():
         emailcount=emailcount+1
@@ -128,9 +130,10 @@ def sendmessages(template, df, server='smtp.egr.msu.edu', test = True):
 
         for component in new_message:
             for j,tag in enumerate(tags):
-                new_message[component] = new_message[component].replace(f'<<{tag}>>', dfrow[tag])
+                new_message[component] = new_message[component].replace(f'<<{tag}>>', f"{dfrow[tag]}")
             if "<<" in new_message[component]:
                 tags = re.findall('<<.*>>', new_message[component])
                 raise Exception(f"ERROR: tags {tags} still found in {component}")
-        sendmail(new_message, server=server, test=test)
+        sendmail(new_message, server=s, test=test)
+    s.quit()
 
