@@ -1,3 +1,22 @@
+'''MAILMERGE
+By Dirk Colbry
+
+Minimum working Code
+
+import pandas as pd
+import mailmerge as mm
+
+pf = pd.DataFrame([['Dirk', 'Colbry', 'colbrydi@msu.edu']], columns=['First', 'Last', 'Email'])
+
+template = mm.init_message(Subject="Hello World", 
+                           To='colbrydi@msu.edu', 
+                           From='<<Email>>', 
+                           Message='Hello <<First>>, This is a test. - Dirk')
+
+mm.sendmessages(template, pf, sendtest=False)
+
+'''
+
 # Import smtplib for the actual sending function
 import smtplib
 
@@ -15,14 +34,15 @@ from pathlib import Path,PurePath
 import re
 
 
-def init_message(Subject='', Cc='', Bcc='', To='', From=''):
+def init_message(Subject='', Cc='', Bcc='', To='', From='', Message=''):
     template=dict()
-    template['Subject']=''
-    template['Cc']=''
-    template['Bcc']=''
-    template['To']=''
-    template['From']=''    
+    template['Subject']=Subject
+    template['Cc']=Cc
+    template['Bcc']=Bcc
+    template['To']=To
+    template['From']=From 
     template['Attachments']=''
+    template['Message']=Message
     return template
 
 def tabs2df(data):
