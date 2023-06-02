@@ -106,21 +106,22 @@ def sendmail(new_message, server='smtp.egr.msu.edu', test = True):
             # Send the message via engineering SMTP server.
             print('Connecting to SMTP and sending message to', new_message['To'])
             keep_server_open = True
-            if not type(s) == smtplib.SMTP:
-                s = smtplib.SMTP(server)
+            if not type(server) == smtplib.SMTP:
+                server = smtplib.SMTP(server)
                 keep_server_open = False
 
-            s.sendmail(new_message['From'], rcpt, msg.as_string())
+            server.sendmail(new_message['From'], rcpt, msg.as_string())
             if not keep_server_open:
-                s.quit()
+                server.quit()
 
         except SMTPException:
             print("Error: unable to send email to", new_message['To'])
 
 
-def sendmessages(template, df, server='smtp.egr.msu.edu', test = True):
-    
-    s = smtplib.SMTP(server)
+def sendmessages(template, df, server='smtp.egr.msu.edu', sendtest = True):
+   
+    if not sendtest:
+        server = smtplib.SMTP(server)
     tags = list(df.columns) # Using columns as tags
     emailcount=0
     for index,dfrow in df.iterrows():
@@ -134,6 +135,7 @@ def sendmessages(template, df, server='smtp.egr.msu.edu', test = True):
             if "<<" in new_message[component]:
                 tags = re.findall('<<.*>>', new_message[component])
                 raise Exception(f"ERROR: tags {tags} still found in {component}")
-        sendmail(new_message, server=s, test=test)
-    s.quit()
+        sendmail(new_message, server=server, test=sendtest)
+    if not sendtest:
+        server.quit()
 
