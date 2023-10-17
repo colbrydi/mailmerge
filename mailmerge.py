@@ -34,6 +34,42 @@ from pathlib import Path,PurePath
 import re
 
 
+def outlookcontacts2df(textstring, deliminator="\n"):
+    df = pd.DataFrame()
+    mylist = textstring.split(deliminator)
+    for row in mylist:
+        entry = dict()
+        if ',' in row:
+            rowlist = row.split(',')
+            entry['Last'] = rowlist[0].strip()
+            entry['First']  = rowlist[1].split('<')[0].strip()
+        else:
+            rowlist = row.split(' ')
+            entry['First'] = rowlist[0].strip()
+            entry['Last'] = rowlist[1].strip()
+        entry['Email'] = row.split('<')[1][:-1].strip()
+        #print(f"AFTER - {entry}")
+        df = pd.concat([df, pd.DataFrame([entry])], ignore_index=True)
+    df = df.drop_duplicates('Email')
+    df.sort_values('First', inplace=True)
+    return df
+
+
+def send_check():
+    #Turn on testing to make sure everything is working
+    sendtest=True
+    x = input('Type \"SEND\" (without the quotes) to send the message:')
+    if x == "SEND":
+        sendtest=False
+
+    if(sendtest):
+        print("TESTING Only, Emails will NOT be sent")
+    else:
+        for i in range(0,20):
+            print("WARNING, DANGER!!!!, IF you continue, Emails will be Sent")
+    return sendtest
+
+
 def init_message(Subject='', Cc='', Bcc='', To='', From='', Message=''):
     template=dict()
     template['Subject']=Subject
@@ -138,8 +174,11 @@ def sendmail(new_message, server='smtp.egr.msu.edu', test = True):
             print("Error: unable to send email to", new_message['To'])
 
 
-def sendmessages(template, df, server='smtp.egr.msu.edu', sendtest = True):
+def sendmessages(template, df, server='smtp.egr.msu.edu', sendtest = ""):
    
+    if sendtest == "":
+        sendtest = send_check()
+
     if not sendtest:
         server = smtplib.SMTP(server)
     tags = list(df.columns) # Using columns as tags
