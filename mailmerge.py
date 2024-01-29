@@ -137,7 +137,7 @@ def sendmail(new_message, server='smtp.egr.msu.edu', test = True):
         files = new_message['Attachments'].split(',')
     
     for file in files:
-        path = Path(file)
+        path = Path(file.strip())
         if (path.is_file()):
             with open(path, "rb") as f:
                 attach = MIMEApplication(f.read(),_subtype="pdf")
