@@ -109,7 +109,6 @@ def loopsend(template, df, maxsend=750, start=0, duration=(60*60)+10, server='sm
             time.sleep(duration)
         start = end
 
-
 def sendmail(new_message, server='smtp.egr.msu.edu', test = True):
     
     new_message['MD_message'] = markdown.markdown(new_message['Message'])
@@ -173,8 +172,20 @@ def sendmail(new_message, server='smtp.egr.msu.edu', test = True):
         except SMTPException:
             print("Error: unable to send email to", new_message['To'])
 
+def applyTags(template, row):
+    '''Apply the pandas serise to the dictionary.'''
+    new_message = template.copy()
+    for component in new_message:
+        for j,tag in enumerate(list(row.index)):
+            if f"<<{tag}>>" in new_message[component]:
+                new_message[component] = new_message[component].replace(f"<<{tag}>>", f"{row[tag]}")
+        if "<<" in new_message[component]:
+            tags = re.findall('<<.*>>', new_message[component])
+            if tags:
+                raise Exception(f"ERROR: tags {tags} still found in {component}")
+    return new_message
 
-def sendmessages(template, df, server='smtp.egr.msu.edu', sendtest = ""):
+def sendmessages(template, df, server='smtp.egr.msu.edu', sendtest=True):
    
     if sendtest == "":
         sendtest = send_check()
@@ -197,4 +208,29 @@ def sendmessages(template, df, server='smtp.egr.msu.edu', sendtest = ""):
         sendmail(new_message, server=server, test=sendtest)
     if not sendtest:
         server.quit()
+
+def makepdf(new_message, filename=''):
+    
+    from xhtml2pdf import pisa             # import python module
+    
+    new_message['MD_message'] = markdown.markdown(new_message['Message'])
+
+    # open output file for writing (truncated binary)
+    result_FID = open(filename, "w+b")
+
+    # convert HTML to PDF
+    pisa_status = pisa.CreatePDF(new_message['MD_message'], dest=result_FID) 
+
+    # close output file
+    result_FID.close()                 # close output file
+
+
+def makePDFs(template, df, folder='./'):
+    emailcount=0
+    for index,row in df.iterrows():
+        emailcount=emailcount+1
+        new_message = applyTags(template, row)
+        print("========================================================================")
+        makepdf(new_message, filename=f"{folder}{new_message['Filename']}")
+
 
