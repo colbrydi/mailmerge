@@ -1,4 +1,4 @@
-![Mailmerge Logo](./MailMerge.png)
+<img alt="MailMerge logo with a cartoon computer laptop showing a dataframe and a icon of a merge with a panda reflected in the screan as the person typing. Image created by Catt Colbry" src="MailMerge.png" style="float:right" width=300px>
 
 # Simple Mailmerge program
 
