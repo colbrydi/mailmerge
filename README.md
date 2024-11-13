@@ -1,3 +1,5 @@
+![Mailmerge Logo](./MailMerge.png)
+
 # Simple Mailmerge program
 
 Written by Dirk Colbry
