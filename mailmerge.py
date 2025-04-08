@@ -4,7 +4,7 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.mime.application import MIMEApplication
 import markdown
-from IPython.core.display import HTML, display
+from IPython.display import HTML, display
 import pandas as pd
 import math
 import time
@@ -84,6 +84,7 @@ def init_message(Subject='', Cc='', Bcc='', To='', From='', Message=''):
     template['Bcc'] = Bcc
     template['To'] = To
     template['From'] = From
+    template['Reply-to'] = ''
     template['Attachments'] = ''
     template['Message'] = Message
     return template
@@ -175,6 +176,10 @@ def sendmail(new_message, server='smtp.egr.msu.edu', test=True):
     msg.attach(part2)
 
     rcpt = new_message['To'].split(",")
+
+    if new_message['Reply-to']:
+        msg['Reply-to'] = new_message['Reply-to']
+    
     if new_message['Cc']:
         rcpt = new_message['Cc'].split(",") + rcpt
         msg['Cc'] = new_message['Cc']
@@ -195,11 +200,16 @@ def sendmail(new_message, server='smtp.egr.msu.edu', test=True):
                 attach.add_header('Content-Disposition', 'attachment', filename=str(PurePath(file).name))
             msg.attach(attach)
         else:
-            raise Exception(f'ERROR: File {file} not found!')
+            if test:
+                print(f'ERROR: File {file} not found!')
+            else:
+                raise Exception(f'ERROR: File {file} not found!')
 
     if test:
         print('To:', new_message['To'])
         print('From:', new_message['From'])
+        if new_message['Reply-to']:
+            print('Reply-to:', new_message['Reply-to'])
         if new_message['Cc']:
             print('CC:', new_message['Cc'])
         if new_message['Bcc']:
