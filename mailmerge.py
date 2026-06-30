@@ -4,6 +4,8 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.mime.application import MIMEApplication
 import os
+import subprocess
+import getpass
 import markdown
 from IPython.display import HTML, display
 import pandas as pd
@@ -30,6 +32,8 @@ def init_smtp_config(
     port=25,
     username='',
     password='',
+    password_command='',
+    prompt_password=False,
     starttls=False,
     use_ssl=False,
     timeout=30,
@@ -42,6 +46,8 @@ def init_smtp_config(
     - port (int): SMTP server port.
     - username (str): Optional SMTP username. Leave blank for no-auth relays.
     - password (str): Optional SMTP password.
+    - password_command (str): Optional shell command that returns password on stdout.
+    - prompt_password (bool): Prompt securely for password at send time if needed.
     - starttls (bool): Use STARTTLS after connecting.
     - use_ssl (bool): Use SMTP over SSL (SMTPS) when connecting.
     - timeout (int): Socket timeout in seconds.
@@ -54,10 +60,32 @@ def init_smtp_config(
         'port': int(port),
         'username': username,
         'password': password,
+        'password_command': password_command,
+        'prompt_password': bool(prompt_password),
         'starttls': bool(starttls),
         'use_ssl': bool(use_ssl),
         'timeout': int(timeout),
     }
+
+
+def _password_from_command(password_command):
+    """
+    Run a command and return its stdout as a password string.
+    """
+    if not password_command:
+        return ''
+
+    try:
+        result = subprocess.run(
+            password_command,
+            shell=True,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError('Unable to read SMTP password from password command') from exc
+    return result.stdout.strip()
 
 
 def smtp_config_from_env(prefix='MAILMERGE_SMTP_'):
@@ -69,6 +97,8 @@ def smtp_config_from_env(prefix='MAILMERGE_SMTP_'):
     - {prefix}PORT
     - {prefix}USERNAME
     - {prefix}PASSWORD
+    - {prefix}PASSWORD_COMMAND
+    - {prefix}PROMPT_PASSWORD
     - {prefix}STARTTLS
     - {prefix}USE_SSL
     - {prefix}TIMEOUT
@@ -79,12 +109,17 @@ def smtp_config_from_env(prefix='MAILMERGE_SMTP_'):
     host = os.getenv(f'{prefix}HOST', 'smtp.egr.msu.edu')
     use_ssl = _to_bool(os.getenv(f'{prefix}USE_SSL', 'false'))
     default_port = 465 if use_ssl else 25
+    password = os.getenv(f'{prefix}PASSWORD', '')
+    password_command = os.getenv(f'{prefix}PASSWORD_COMMAND', '')
+    prompt_password = _to_bool(os.getenv(f'{prefix}PROMPT_PASSWORD', 'false'))
 
     return init_smtp_config(
         host=host,
         port=int(os.getenv(f'{prefix}PORT', default_port)),
         username=os.getenv(f'{prefix}USERNAME', ''),
-        password=os.getenv(f'{prefix}PASSWORD', ''),
+        password=password,
+        password_command=password_command,
+        prompt_password=prompt_password,
         starttls=_to_bool(os.getenv(f'{prefix}STARTTLS', 'false')),
         use_ssl=use_ssl,
         timeout=int(os.getenv(f'{prefix}TIMEOUT', 30)),
@@ -122,7 +157,17 @@ def _open_smtp_connection(server):
 
     username = server.get('username', '')
     if username:
-        smtp.login(username, server.get('password', ''))
+        password = server.get('password', '')
+        password_command = server.get('password_command', '')
+        if password == '' and password_command:
+            try:
+                password = _password_from_command(password_command)
+            except RuntimeError:
+                if not _to_bool(server.get('prompt_password', False)):
+                    raise
+        if password == '' and _to_bool(server.get('prompt_password', False)):
+            password = getpass.getpass(f'SMTP password for {username}: ')
+        smtp.login(username, password)
     return smtp
 
 

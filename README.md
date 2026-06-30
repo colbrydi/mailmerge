@@ -41,9 +41,73 @@ Supported environment variables:
 - `MAILMERGE_SMTP_PORT`
 - `MAILMERGE_SMTP_USERNAME` (optional)
 - `MAILMERGE_SMTP_PASSWORD` (optional)
+- `MAILMERGE_SMTP_PASSWORD_COMMAND` (optional)
+- `MAILMERGE_SMTP_PROMPT_PASSWORD` (`true`/`false`)
 - `MAILMERGE_SMTP_STARTTLS` (`true`/`false`)
 - `MAILMERGE_SMTP_USE_SSL` (`true`/`false`)
 - `MAILMERGE_SMTP_TIMEOUT`
+
+## Avoid Plaintext Passwords
+
+You can run this tool without storing an SMTP password in `.env`.
+
+Option 1: prompt for password each run.
+
+```env
+MAILMERGE_SMTP_USERNAME=your_username
+MAILMERGE_SMTP_PROMPT_PASSWORD=true
+MAILMERGE_SMTP_PASSWORD=
+```
+
+Option 2: read password from a command (for example macOS Keychain).
+
+```env
+MAILMERGE_SMTP_USERNAME=your_username
+MAILMERGE_SMTP_PASSWORD_COMMAND="security find-generic-password -a your_username -s mailmerge-smtp -w"
+MAILMERGE_SMTP_PASSWORD=
+```
+
+The code only asks for or loads the password at send time and does not require it to be committed to git.
+
+### macOS Keychain Quick Start
+
+This is the easiest no-plaintext setup on macOS.
+
+1. Store SMTP password in Keychain (one-time):
+
+```bash
+security add-generic-password -a colbrydi -s mailmerge-smtp -w
+```
+
+2. Update `.env` to use Keychain lookup:
+
+```env
+MAILMERGE_SMTP_HOST=smtp.msu.edu
+MAILMERGE_SMTP_PORT=587
+MAILMERGE_SMTP_USERNAME=colbrydi
+MAILMERGE_SMTP_STARTTLS=true
+MAILMERGE_SMTP_USE_SSL=false
+MAILMERGE_SMTP_TIMEOUT=30
+MAILMERGE_SMTP_PASSWORD_COMMAND="security find-generic-password -a colbrydi -s mailmerge-smtp -w"
+MAILMERGE_SMTP_PROMPT_PASSWORD=false
+MAILMERGE_SMTP_PASSWORD=
+```
+
+3. Load env variables and run normally:
+
+```bash
+set -a
+source .env
+set +a
+```
+
+4. Optional verification command:
+
+```bash
+security find-generic-password -a colbrydi -s mailmerge-smtp -w >/dev/null && echo "Keychain entry found"
+```
+
+If you ever need to update the stored password, run the add command again and macOS will prompt to replace the existing item.
 
 ## Secret Safety Structure
 
@@ -93,6 +157,31 @@ import mailmerge as mm
 smtp_config = mm.smtp_config_from_env()
 mm.sendmessages(template, df, server=smtp_config, sendtest='')
 ```
+
+## Automatic Notebook Output Clearing (On Commit)
+
+This repository includes a pre-commit configuration that strips all Jupyter notebook outputs automatically before each commit.
+
+Repository file:
+
+- `.pre-commit-config.yaml`
+
+One-time setup per machine:
+
+```bash
+python -m pip install pre-commit
+pre-commit install
+```
+
+After setup, any commit will automatically clean outputs from `.ipynb` files.
+
+Optional: run once across all files immediately:
+
+```bash
+pre-commit run --all-files
+```
+
+If a commit is blocked, just re-stage changed notebooks and commit again.
 
 ## Public GitHub Migration Checklist
 

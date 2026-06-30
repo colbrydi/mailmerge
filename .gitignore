@@ -80,6 +80,7 @@ target/
 
 #Ipython Notebook
 .ipynb_checkpoints
+tempmail.txt
 
 # Local environment / secrets
 .env
