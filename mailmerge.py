@@ -3,6 +3,7 @@ import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.mime.application import MIMEApplication
+import os
 import markdown
 from IPython.display import HTML, display
 import pandas as pd
@@ -11,6 +12,133 @@ import time
 from datetime import datetime
 from pathlib import Path, PurePath
 import re
+
+
+def _to_bool(value):
+    """
+    Convert common string and numeric values into a boolean.
+    """
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    return str(value).strip().lower() in {'1', 'true', 't', 'yes', 'y', 'on'}
+
+
+def init_smtp_config(
+    host='smtp.egr.msu.edu',
+    port=25,
+    username='',
+    password='',
+    starttls=False,
+    use_ssl=False,
+    timeout=30,
+):
+    """
+    Build an SMTP configuration dictionary.
+
+    Parameters:
+    - host (str): SMTP server hostname.
+    - port (int): SMTP server port.
+    - username (str): Optional SMTP username. Leave blank for no-auth relays.
+    - password (str): Optional SMTP password.
+    - starttls (bool): Use STARTTLS after connecting.
+    - use_ssl (bool): Use SMTP over SSL (SMTPS) when connecting.
+    - timeout (int): Socket timeout in seconds.
+
+    Returns:
+    - dict: SMTP settings dictionary suitable for sendmessages/sendmail.
+    """
+    return {
+        'host': host,
+        'port': int(port),
+        'username': username,
+        'password': password,
+        'starttls': bool(starttls),
+        'use_ssl': bool(use_ssl),
+        'timeout': int(timeout),
+    }
+
+
+def smtp_config_from_env(prefix='MAILMERGE_SMTP_'):
+    """
+    Build SMTP configuration from environment variables.
+
+    Supported variables:
+    - {prefix}HOST
+    - {prefix}PORT
+    - {prefix}USERNAME
+    - {prefix}PASSWORD
+    - {prefix}STARTTLS
+    - {prefix}USE_SSL
+    - {prefix}TIMEOUT
+
+    Returns:
+    - dict: SMTP settings dictionary.
+    """
+    host = os.getenv(f'{prefix}HOST', 'smtp.egr.msu.edu')
+    use_ssl = _to_bool(os.getenv(f'{prefix}USE_SSL', 'false'))
+    default_port = 465 if use_ssl else 25
+
+    return init_smtp_config(
+        host=host,
+        port=int(os.getenv(f'{prefix}PORT', default_port)),
+        username=os.getenv(f'{prefix}USERNAME', ''),
+        password=os.getenv(f'{prefix}PASSWORD', ''),
+        starttls=_to_bool(os.getenv(f'{prefix}STARTTLS', 'false')),
+        use_ssl=use_ssl,
+        timeout=int(os.getenv(f'{prefix}TIMEOUT', 30)),
+    )
+
+
+def _open_smtp_connection(server):
+    """
+    Open an SMTP connection using a hostname or configuration dictionary.
+
+    Parameters:
+    - server (str | dict): Hostname string or SMTP config dictionary.
+
+    Returns:
+    - smtplib.SMTP: Open SMTP connection.
+    """
+    if isinstance(server, str):
+        return smtplib.SMTP(server)
+
+    if not isinstance(server, dict):
+        raise TypeError('server must be a hostname string, config dictionary, or smtplib.SMTP instance')
+
+    host = server.get('host', 'smtp.egr.msu.edu')
+    use_ssl = _to_bool(server.get('use_ssl', False))
+    starttls = _to_bool(server.get('starttls', False))
+    port = int(server.get('port', 465 if use_ssl else 25))
+    timeout = int(server.get('timeout', 30))
+
+    if use_ssl:
+        smtp = smtplib.SMTP_SSL(host=host, port=port, timeout=timeout)
+    else:
+        smtp = smtplib.SMTP(host=host, port=port, timeout=timeout)
+        if starttls:
+            smtp.starttls()
+
+    username = server.get('username', '')
+    if username:
+        smtp.login(username, server.get('password', ''))
+    return smtp
+
+
+def _coerce_smtp_connection(server):
+    """
+    Normalize an SMTP input into a connection object.
+
+    Parameters:
+    - server (str | dict | smtplib.SMTP): SMTP connection settings.
+
+    Returns:
+    - tuple[smtplib.SMTP, bool]: (connection, created_here)
+    """
+    if isinstance(server, smtplib.SMTP):
+        return server, False
+    return _open_smtp_connection(server), True
 
 
 def outlookcontacts2df(textstring, deliminator="\n"):
@@ -119,7 +247,7 @@ def preview(template, df, test=True):
     Returns:
     - None
     """
-    sendmessages(template, df, test=test)
+    sendmessages(template, df, sendtest=test)
 
 
 def loopsend(template, df, maxsend=750, start=0, duration=(60*60)+10, server='smtp.egr.msu.edu', test=True):
@@ -132,7 +260,7 @@ def loopsend(template, df, maxsend=750, start=0, duration=(60*60)+10, server='sm
     - maxsend (int): Maximum number of emails to send in each iteration.
     - start (int): Starting index in the DataFrame.
     - duration (int): Time interval between iterations in seconds.
-    - server (str): SMTP server address.
+    - server (str | dict | smtplib.SMTP): SMTP server hostname, config dictionary, or open SMTP connection.
     - test (bool): Whether to perform a test run without sending.
 
     Returns:
@@ -144,7 +272,7 @@ def loopsend(template, df, maxsend=750, start=0, duration=(60*60)+10, server='sm
             end = len(df)
         print(f"From {start} to {end} of {len(df)}")
         block = df.iloc[start:end, :]
-        sendmessages(template, block, server=server, test=test)
+        sendmessages(template, block, server=server, sendtest=test)
         print(f"Just Finished {start}-{end} of {len(df)}, Sleeping for {duration} seconds starting {datetime.now()}")
         if not end > len(df):
             print(f"Sleeping {duration} seconds")
@@ -158,7 +286,7 @@ def sendmail(new_message, server='smtp.egr.msu.edu', test=True):
 
     Parameters:
     - new_message (dict): Dictionary containing email message details.
-    - server (str): SMTP server address.
+    - server (str | dict | smtplib.SMTP): SMTP server hostname, config dictionary, or open SMTP connection.
     - test (bool): Whether to perform a test run without sending.
 
     Returns:
@@ -221,13 +349,10 @@ def sendmail(new_message, server='smtp.egr.msu.edu', test=True):
         try:
             # Send the message via engineering SMTP server.
             print('Connecting to SMTP and sending message to', new_message['To'])
-            keep_server_open = True
-            if not isinstance(server, smtplib.SMTP):
-                server = smtplib.SMTP(server)
-                keep_server_open = False
+            server, created_here = _coerce_smtp_connection(server)
 
             server.sendmail(new_message['From'], rcpt, msg.as_string())
-            if not keep_server_open:
+            if created_here:
                 server.quit()
 
         except smtplib.SMTPException:
@@ -264,7 +389,7 @@ def sendmessages(template, df, server='smtp.egr.msu.edu', sendtest=""):
     Parameters:
     - template (dict): Message template.
     - df (pd.DataFrame): DataFrame containing email data.
-    - server (str): SMTP server address.
+    - server (str | dict | smtplib.SMTP): SMTP server hostname, config dictionary, or open SMTP connection.
     - sendtest (str): String for testing purposes.
 
     Returns:
@@ -273,8 +398,11 @@ def sendmessages(template, df, server='smtp.egr.msu.edu', sendtest=""):
     if sendtest == "":
         sendtest = send_check()
 
+    smtp_server = None
+    created_here = False
     if not sendtest:
-        server = smtplib.SMTP(server)
+        smtp_server, created_here = _coerce_smtp_connection(server)
+
     tags = list(df.columns)  # Using columns as tags
     emailcount = 0
     for index, dfrow in df.iterrows():
@@ -288,9 +416,10 @@ def sendmessages(template, df, server='smtp.egr.msu.edu', sendtest=""):
             if "<<" in new_message[component]:
                 tags = re.findall('<<.*>>', new_message[component])
                 raise Exception(f"ERROR: tags {tags} still found in {component}")
-        sendmail(new_message, server=server, test=sendtest)
-    if not sendtest:
-        server.quit()
+        sendmail(new_message, server=smtp_server if smtp_server else server, test=sendtest)
+
+    if smtp_server is not None and created_here:
+        smtp_server.quit()
 
 
 def makepdf(new_message, filename=''):

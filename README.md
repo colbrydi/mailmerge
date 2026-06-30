@@ -12,7 +12,122 @@ Welcome to Dirk's simple mailmerge program.  I use this to improve a lot of my e
 
 This notebook shows you a basic template for how I use the tool. I highly recommend including the sendtest option so you can test and make sure everything is working before you actually send the email. 
 
-**_NOTE_**: This is setup primarily to work on the engineering jupyter server at Michigan State University. These computers already have SMTP servers set up when we log in so there is very little configuration required.  The code has not been tested on a local machine using other SMTP servers so there will probabably require additional authentication steps. 
+## Cross-Platform SMTP (Linux, macOS, Windows)
+
+The library now supports three SMTP patterns:
+
+1. Existing no-auth relay (your current Linux workflow)
+2. Authenticated SMTP with STARTTLS or SSL
+3. Reusing an already-open `smtplib.SMTP` connection
+
+If your machine has a trusted relay configured, you can keep using a host string:
+
+```python
+sendmessages(template, df, server='smtp.your-org.edu', sendtest='')
+```
+
+For broader portability, use environment variables and pass a config dictionary:
+
+```python
+from mailmerge import smtp_config_from_env, sendmessages
+
+smtp_config = smtp_config_from_env()  # Reads MAILMERGE_SMTP_* variables
+sendmessages(template, df, server=smtp_config, sendtest='')
+```
+
+Supported environment variables:
+
+- `MAILMERGE_SMTP_HOST`
+- `MAILMERGE_SMTP_PORT`
+- `MAILMERGE_SMTP_USERNAME` (optional)
+- `MAILMERGE_SMTP_PASSWORD` (optional)
+- `MAILMERGE_SMTP_STARTTLS` (`true`/`false`)
+- `MAILMERGE_SMTP_USE_SSL` (`true`/`false`)
+- `MAILMERGE_SMTP_TIMEOUT`
+
+## Secret Safety Structure
+
+To avoid accidentally publishing secrets:
+
+1. Keep credentials in environment variables only (never in notebooks, scripts, or commits).
+2. Use `.env.example` as a template and keep your real `.env` local.
+3. Test with `sendtest` before any real send.
+4. Rotate credentials immediately if you think they were exposed.
+
+Copy `.env.example` to `.env` and fill in your own values.
+
+## Quick Setup By Shell
+
+Use one of the following approaches to load SMTP settings without hardcoding secrets.
+
+### macOS / Linux (bash, zsh)
+
+```bash
+cp .env.example .env
+# edit .env and set your real values
+
+# Option A: export from the current shell
+set -a
+source .env
+set +a
+```
+
+### Windows PowerShell
+
+```powershell
+Copy-Item .env.example .env
+# edit .env and set your real values
+
+Get-Content .env | ForEach-Object {
+  if ($_ -match '^\s*#' -or $_ -match '^\s*$') { return }
+  $name, $value = $_ -split '=', 2
+  [System.Environment]::SetEnvironmentVariable($name, $value, 'Process')
+}
+```
+
+### Python Usage (portable)
+
+```python
+import mailmerge as mm
+
+smtp_config = mm.smtp_config_from_env()
+mm.sendmessages(template, df, server=smtp_config, sendtest='')
+```
+
+## Public GitHub Migration Checklist
+
+Use this checklist before making the repository public.
+
+1. Confirm secrets are not tracked:
+	- `.env` and secret files are ignored in `.gitignore`.
+	- Only `.env.example` is committed.
+2. Scan your history and working tree for sensitive values:
+	- server hostnames (if private)
+	- usernames
+	- passwords or API tokens
+3. Make sure examples and notebooks contain placeholders only.
+4. Rotate any credential that might have been exposed in the past.
+5. Enable GitHub security features after publish:
+	- Secret scanning
+	- Dependabot alerts
+
+Suggested publish flow:
+
+```bash
+git status
+git add .
+git commit -m "Prepare cross-platform SMTP and public-safe docs"
+
+# Keep existing GitLab remote for backup/history
+git remote rename origin gitlab-origin
+
+# Add GitHub as the new primary remote
+git remote add origin <your-github-url>
+git push -u origin main
+
+# Optional: keep pushing to both remotes
+# git push gitlab-origin main
+```
 
 
 Please see the [Example.ipynb](Example.ipynb) file for detailed instructions and an example
